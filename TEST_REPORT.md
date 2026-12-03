@@ -8,7 +8,18 @@ https://github.com/Neom987/wemass/actions/runs/47055473132
 - windows-latest：10 passed，1 warning（3.14 秒）。
 - 两个平台 Python 编译检查、Node JavaScript 语法检查均通过。
 
-以上数据来自实际 GitHub Actions job 日志。后续提交增加权限撤销检查、群成员选择及额外工具测试；请使用最新 main 的 CI 结果核对最终代码，不把首轮成绩当作最新成绩。
+以上数据来自实际 GitHub Actions job 日志。
+
+## 最新代码测试
+
+代码提交 53da4d109fce157195ddf63f73e351193a377023：
+https://github.com/Neom987/wemass/actions/runs/47055837701
+
+- ubuntu-latest：14 passed，1 warning（1.32 秒）。
+- windows-latest：14 passed，1 warning（4.39 秒）。
+- 两个平台编译、JS 语法检查均通过。
+
+新增 4 个测试覆盖自动执行权限撤销、实际 PPTX/PDF/TXT 文件生成与 SHA256 检查。此提交之后仅更新文档；如有后续代码变更，以对应提交的 CI 为准。浏览器视觉验收、真实微信 SSE 和真实模型语义能力未验证。
 
 ## 需求验收映射
 

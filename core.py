@@ -45,6 +45,9 @@ class Store:
         self.lock=threading.RLock()
         with self.db() as c:
             c.executescript(SCHEMA)
+            if "authorization" not in {r[1] for r in c.execute("PRAGMA table_info(tasks)")}:
+                c.execute("ALTER TABLE tasks ADD COLUMN authorization TEXT NOT NULL DEFAULT 'none'")
+            c.execute("UPDATE tasks SET status='prepare',revision=revision+1 WHERE status IN ('queued','running') AND authorization='none'")
             c.execute("UPDATE tasks SET status='queued',error='程序重启，重新检查执行条件' WHERE status='running'")
             c.execute("UPDATE messages SET category='pending' WHERE category='analyzing'")
     @contextmanager
@@ -79,6 +82,14 @@ class Store:
                     c.execute("DELETE FROM cursors WHERE session=?",(s,))
                     c.execute("UPDATE messages SET category='ignored' WHERE session=? AND category IN ('pending','analyzing')",(s,))
                     c.execute("UPDATE tasks SET status='paused',revision=revision+1,updated=? WHERE session=? AND status IN ('queued','running','prepare')",(now(),s))
+            new=old | data
+            # Revoke queued/running permissions and invalidate their output revisions.
+            for task in c.execute("SELECT id,session,sender,tool,authorization FROM tasks WHERE status IN ('queued','running')").fetchall():
+                revoked=task["session"]!="manual" and task["sender"] not in new["watch"].get(task["session"],[])
+                auto_revoked=task["authorization"]=="auto" and (not new["auto"] or new["level"]<3 or task["tool"] not in new["tools"])
+                if revoked or auto_revoked:
+                    c.execute("UPDATE tasks SET status='paused',authorization='none',revision=revision+1,updated=? WHERE id=?",(now(),task["id"]))
+                    self.log(c,task["id"],"permission","权限已撤销，旧执行版本失效")
             self.log(c,None,"settings","配置已修改")
     def log(self,c,task,event,detail):
         c.execute("INSERT INTO audit(stamp,task_id,event,detail) VALUES(?,?,?,?)",(now(),task,event,str(detail)[:2000]))
@@ -165,6 +176,7 @@ class Store:
                         else:
                             c.execute("INSERT INTO tasks(title,requirements,due,priority,tool,missing,status,plan,draft,updated,id,session,sender,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                                       values+(task_id,m["session"],m["sender"],now()))
+                        c.execute("UPDATE tasks SET authorization=? WHERE id=?",("auto" if status=="queued" else "none",task_id))
                         self.log(c,task_id,"plan","结构化需求已保存，执行权限由本地设置决定")
             c.execute("UPDATE messages SET category=?,task_id=?,error='' WHERE id=?",(cat,task_id,m["id"]))
             if task_id: self.log(c,task_id,"message",cat+" "+m["id"])
@@ -178,11 +190,18 @@ class Store:
             t=self.task(id)
             states,new=allowed[action]
             if t["status"] not in states: raise ValueError("当前状态不允许此操作")
-            if action=="run" and (json.loads(t["missing"]) or t["session"] not in self.config()["watch"] and t["session"]!="manual"):
-                raise ValueError("缺少必要信息或已撤销会话授权")
+            cfg=self.config()
+            if action=="run" and (json.loads(t["missing"]) or t["session"]!="manual" and t["sender"] not in cfg["watch"].get(t["session"],[])):
+                raise ValueError("缺少必要信息或已撤销会话/发送者授权")
+            if action=="approve":
+                from worktools import digest,scoped
+                f=c.execute("SELECT path,sha256 FROM files WHERE task_id=? AND kind='output' AND revision=?",(id,t["revision"])).fetchone()
+                if not f: raise ValueError("当前修订没有可审核的成果")
+                p=scoped(self.root,f["path"],"outbox")
+                if not p.is_file() or digest(p)!=f["sha256"]: raise ValueError("当前成果缺失或校验失败")
             # Each interrupted attempt gets its own revision; old results cannot be approved.
             rev=t["revision"]+(1 if action in ("pause","cancel","run") else 0)
-            c.execute("UPDATE tasks SET status=?,revision=?,updated=?,error='' WHERE id=?",(new,rev,now(),id))
+            c.execute("UPDATE tasks SET status=?,revision=?,updated=?,error='',authorization=? WHERE id=?",(new,rev,now(),"manual" if action=="run" else "none",id))
             self.log(c,id,action,new)
 
 class Model:

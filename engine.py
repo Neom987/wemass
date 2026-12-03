@@ -49,7 +49,7 @@ class Engine:
                         cursor=self.store.cursor(session)
                         if cursor is None: continue
                         end=now()
-                        rows=adapter.history(session,max(0,cursor-5),end)
+                        rows=adapter.history(session,max(0,cursor-60),end)
                         self.store.ingest(session,rows,end)
                     self.sync_status="历史接口同步成功 "+time.strftime("%H:%M:%S")
             except Exception as e:
@@ -101,8 +101,9 @@ class Engine:
                 ORDER BY CASE WHEN due IS NULL THEN 1 ELSE 0 END,due,priority,created LIMIT 1""",(now()-5,)).fetchone()
             if not row: return False
             t=dict(row)
-            if t["session"]!="manual" and t["session"] not in cfg["watch"]:
-                c.execute("UPDATE tasks SET status='paused' WHERE id=?",(t["id"],))
+            if (t["session"]!="manual" and t["sender"] not in cfg["watch"].get(t["session"],[])) or t["authorization"] not in ("manual","auto") or (t["authorization"]=="auto" and (not cfg["auto"] or cfg["level"]<3 or t["tool"] not in cfg["tools"])):
+                c.execute("UPDATE tasks SET status='paused',authorization='none',revision=revision+1 WHERE id=?",(t["id"],))
+                self.store.log(c,t["id"],"permission","当前权限不允许执行")
                 return True
             if json.loads(t["missing"]):
                 c.execute("UPDATE tasks SET status='waiting' WHERE id=?",(t["id"],))

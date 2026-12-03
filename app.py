@@ -103,6 +103,20 @@ def create_app(root=None,background=True):
         except Exception as e:
             raise HTTPException(503,"WeFlow 连接或接口验证失败："+type(e).__name__)
         finally: a.close()
+    @app.get("/api/group-members")
+    def group_members(session:str):
+        if not session.endswith("@chatroom") or len(session)>250: raise ValueError("群聊 ID 无效")
+        cfg=store.config()
+        if not os.getenv("WEMASS_WEFLOW_TOKEN"): raise ValueError("请先配置 WeFlow Token")
+        a=WeFlow(cfg["weflow_url"],os.environ["WEMASS_WEFLOW_TOKEN"])
+        try:
+            a.probe()
+            rows=a.get("/api/v1/group-members",chatroomId=session,includeMessageCounts="0").get("members")
+            if not isinstance(rows,list): raise ValueError("群成员接口结构不兼容")
+            return [{"id":x["wxid"],"name":x.get("groupNickname") or x.get("displayName") or x["wxid"]} for x in rows if isinstance(x,dict) and x.get("wxid")]
+        except Exception as e:
+            raise HTTPException(503,"无法读取群成员："+type(e).__name__)
+        finally: a.close()
     @app.get("/api/messages")
     def messages(q:str=""):
         return store.rows("SELECT * FROM messages WHERE content LIKE ? ORDER BY stamp DESC,id DESC LIMIT 300","%"+q+"%")

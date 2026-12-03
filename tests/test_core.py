@@ -93,7 +93,7 @@ def test_restart_recovery_and_revocation(tmp_path):
     s.ingest("group@chatroom",[msg(1)],now())
     analyze(s,decision())
     id=s.rows("SELECT id FROM tasks")[0]["id"]
-    with s.db() as c:c.execute("UPDATE tasks SET status='running' WHERE id=?",(id,))
+    with s.db() as c:c.execute("UPDATE tasks SET status='running',authorization='manual' WHERE id=?",(id,))
     s2=Store(tmp_path)
     assert s2.task(id)["status"]=="queued"
     s2.settings({"watch":{}})

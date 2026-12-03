@@ -149,6 +149,30 @@ def test_new_revision_invalidates_review(tmp_path):
     assert s.task(id)["revision"]>old
     assert s.task(id)["status"]=="prepare"
     with pytest.raises(ValueError):s.transition(id,"approve")
+def test_auto_permission_revoked(tmp_path):
+    s=setup(tmp_path)
+    s.settings({"level":3,"auto":True,"tools":["docx"]})
+    s.ingest("group@chatroom",[msg(1)],now());analyze(s,decision())
+    t=s.rows("SELECT * FROM tasks")[0]
+    assert t["status"]=="queued" and t["authorization"]=="auto"
+    s.settings({"auto":False})
+    assert s.task(t["id"])["status"]=="paused"
+    assert not Engine(s).run_one()
+    s.transition(t["id"],"run")
+    run(s,t["id"])
+    assert s.task(t["id"])["status"]=="review"
+
+@pytest.mark.parametrize("tool",["pptx","pdf","text"])
+def test_other_real_artifacts(tmp_path,tool):
+    s=setup(tmp_path)
+    s.ingest("group@chatroom",[msg(1)],now());analyze(s,decision(tool=tool,draft="已确认会议安排。\n请按时参加。"))
+    t=s.rows("SELECT * FROM tasks")[0]
+    s.transition(t["id"],"run");run(s,t["id"])
+    assert s.task(t["id"])["status"]=="review"
+    f=s.rows("SELECT * FROM files")[0]
+    assert digest(s.root/f["path"])==f["sha256"]
+    assert (s.root/f["path"]).stat().st_size>0
+
 def test_model_failure_stops_and_persists(tmp_path):
     s=setup(tmp_path)
     s.ingest("group@chatroom",[msg(1)],now())

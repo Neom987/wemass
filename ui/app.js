@@ -121,11 +121,17 @@ async function renderSettings(){
   const auto=el("input");auto.type="checkbox";auto.checked=c.auto;
   const toolChecks=Object.entries(tools).map(([v,label])=>{const e=el("input");e.type="checkbox";e.checked=c.tools.includes(v);return [v,e,add(el("label","checkbox"),e,document.createTextNode(label))]});
   const sessionList=el("div");
+  const members=el("div");
+  const group=el("input");group.placeholder="群聊 ID（xxx@chatroom）";
+  const memberDiscover=button("查询群成员",async()=>{
+    const rows=await api("/api/group-members?session="+encodeURIComponent(group.value));
+    members.replaceChildren(...entries(rows,m=>add(el("div","settings-item"),el("strong","",m.name),el("p","muted",m.id),button("授权此指派人",()=>{const w=JSON.parse(watch.inp.value||"{}");w[group.value]=Array.from(new Set([...(w[group.value]||[]),m.id]));watch.inp.value=JSON.stringify(w,null,2);notice("已添加至待保存白名单",true)},"secondary")),"未找到成员"));
+  },"secondary");
   const q=el("input");q.placeholder="按会话名称搜索";
   const discover=button("查询 WeFlow 会话",async()=>{const sessions=await api("/api/sessions?q="+encodeURIComponent(q.value));sessionList.replaceChildren(...entries(sessions,s=>add(el("div","settings-item"),el("strong","",s.name||s.id),el("p","muted",s.id),button("添加到白名单",()=>{const w=JSON.parse(watch.inp.value||"{}");if(!w[s.id])w[s.id]=s.id.endsWith("@chatroom")?[]:[s.id];watch.inp.value=JSON.stringify(w,null,2);notice("群聊必须填入允许指派任务的实际发送人 ID；未填写时只保存消息，不自动创建任务",true)},"secondary")),"未找到会话"))},"secondary");
-  add(root,add(el("div","split"),card("微信连接与工作范围",flow.wrap,el("p","muted","在启动终端配置 WEMASS_WEFLOW_TOKEN。仅授权工作会话，群聊请填写实际辅导员 ID。"),add(el("div","toolbar"),q,discover),sessionList,watch.wrap,lookback.wrap),card("AI 模型与执行授权",modelUrl.wrap,model.wrap,el("p","muted","仅本机地址；WEMASS_MODEL_TOKEN 与 WEMASS_IDENTITY 由环境变量配置。请确保本地模型不会再转发数据。"),level.wrap,add(el("label","checkbox"),auto,document.createTextNode("自动执行已授权低风险工具")),...toolChecks.map(x=>x[2]),retention.wrap)),
+  add(root,add(el("div","split"),card("微信连接与工作范围",flow.wrap,el("p","muted","在启动终端配置 WEMASS_WEFLOW_TOKEN。仅授权工作会话，群聊请填写实际辅导员 ID。"),add(el("div","toolbar"),q,discover),sessionList,add(el("div","toolbar"),group,memberDiscover),members,watch.wrap,lookback.wrap),card("AI 模型与执行授权",modelUrl.wrap,model.wrap,el("p","muted","仅本机地址；WEMASS_MODEL_TOKEN 与 WEMASS_IDENTITY 由环境变量配置。请确保本地模型不会再转发数据。"),level.wrap,add(el("label","checkbox"),auto,document.createTextNode("自动执行已授权低风险工具")),...toolChecks.map(x=>x[2]),retention.wrap)),
     card("数据控制",el("p","muted","数据库与成果只保存在本机；归档关联消息保留为任务证据。可从任务详情删除。"),(()=>{const a=el("a","","导出本地任务与消息 JSON");a.href="/api/export";return a})(),el("hr"),button("保存配置",async()=>{const data={watch:JSON.parse(watch.inp.value),weflow_url:flow.inp.value,model_url:modelUrl.inp.value,model:model.inp.value,level:Number(level.inp.value),auto:auto.checked,tools:toolChecks.filter(x=>x[1].checked).map(x=>x[0]),retention_days:Number(retention.inp.value),lookback_minutes:Number(lookback.inp.value)};await api("/api/settings","PUT",data);notice("已保存配置",true);await updateStatus()})));
 }
 $("#refresh").onclick=()=>refresh().catch(e=>notice(e.message));
 $("#new-task").onclick=newTask;
-(async()=>{try{state.token=(await api("/api/session")).token;navigate("工作台");setInterval(updateStatus,5000)}catch(e){notice("启动失败："+e.message)}})();
+(async()=>{try{state.token=(await api("/api/session")).token;navigate("工作台");setInterval(()=>{if(state.page==="设置"||$("#dialog").open||["INPUT","TEXTAREA","SELECT"].includes(document.activeElement?.tagName)){updateStatus()}else{refresh().catch(e=>notice(e.message))}},5000)}catch(e){notice("启动失败："+e.message)}})();
